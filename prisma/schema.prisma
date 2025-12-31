@@ -9,8 +9,8 @@ generator client {
 // enough when changing adapters.
 // See https://www.prisma.io/docs/orm/reference/prisma-schema-reference#string for more information
 datasource db {
-  provider = "sqlite"
-  url      = "file:dev.sqlite"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 model Session {
@@ -31,4 +31,73 @@ model Session {
   emailVerified Boolean?  @default(false)
   refreshToken        String?
   refreshTokenExpires DateTime?
+}
+
+model Store {
+  id                    String    @id @default(cuid())
+  shopDomain            String    @unique
+  plan                  String    @default("free")
+  minutesUsed           Int       @default(0)
+  minutesIncluded       Int       @default(100)
+  phoneEnabled          Boolean   @default(false)
+  chatEnabled           Boolean   @default(false)
+  phoneNumber           String?
+  phoneGreeting         String?
+  chatGreeting          String?
+  brandTone             String?
+  supportEmail          String?
+  timezone              String    @default("UTC")
+  language              String    @default("en")
+  dataRetentionDays     Int       @default(90)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  callLogs              CallLog[]
+  chatLogs              ChatLog[]
+  faqs                  FAQ[]
+}
+
+model CallLog {
+  id                String   @id @default(cuid())
+  storeId           String
+  store             Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  callerNumber      String
+  duration          Int      // Duration in seconds
+  transcript        String   @db.Text
+  summary           String?  @db.Text
+  status            String   // "completed", "missed", "voicemail"
+  createdAt         DateTime @default(now())
+
+  @@index([storeId])
+  @@index([createdAt])
+}
+
+model ChatLog {
+  id                String   @id @default(cuid())
+  storeId           String
+  store             Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customerEmail     String?
+  customerName      String?
+  messages          String   @db.Text // JSON string of messages array
+  summary           String?  @db.Text
+  status            String   @default("active") // "active", "resolved", "archived"
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([storeId])
+  @@index([createdAt])
+}
+
+model FAQ {
+  id                String   @id @default(cuid())
+  storeId           String
+  store             Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  question          String   @db.Text
+  answer            String   @db.Text
+  enabled           Boolean  @default(true)
+  order             Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([storeId])
 }

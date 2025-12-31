@@ -22,7 +22,13 @@ api_version = "2026-01"
 
 [access_scopes]
 # Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
-scopes = "write_products"
+# Scopes required for ShopAssist AI:
+# - Orders: For order tracking and status updates
+# - Customers: For customer support and information
+# - Products: For product information and FAQs
+# - Shipping: For shipping information
+# - Content: For store policies and pages
+scopes = "read_orders,write_orders,read_customers,read_products,read_shipping,read_content"
 
 [auth]
 redirect_urls = [ "https://example.com/api/auth" ]
