@@ -1,251 +1,308 @@
-import { useEffect } from "react";
+import { useState, useCallback } from "react";
 import type {
   ActionFunctionArgs,
   HeadersFunction,
   LoaderFunctionArgs,
 } from "react-router";
-import { useFetcher } from "react-router";
-import { useAppBridge } from "@shopify/app-bridge-react";
+import { useLoaderData, useSubmit, useNavigate } from "react-router";
 import { authenticate } from "../shopify.server";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import {
+  getOrCreateStore,
+  getStoreUsage,
+  updateStoreSettings,
+} from "../services/store.server";
+import {
+  Page,
+  Card,
+  Text,
+  Button,
+  BlockStack,
+  InlineStack,
+  Grid,
+  Banner,
+  Box,
+  ProgressBar,
+  Divider,
+} from "@shopify/polaris";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  await authenticate.admin(request);
+  const { session } = await authenticate.admin(request);
+  const storeData = await getStoreUsage(session.shop);
 
-  return null;
+  return { storeData };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
-  const color = ["Red", "Orange", "Yellow", "Green"][
-    Math.floor(Math.random() * 4)
-  ];
-  const response = await admin.graphql(
-    `#graphql
-      mutation populateProduct($product: ProductCreateInput!) {
-        productCreate(product: $product) {
-          product {
-            id
-            title
-            handle
-            status
-            variants(first: 10) {
-              edges {
-                node {
-                  id
-                  price
-                  barcode
-                  createdAt
-                }
-              }
-            }
-          }
-        }
-      }`,
-    {
-      variables: {
-        product: {
-          title: `${color} Snowboard`,
-        },
-      },
-    },
-  );
-  const responseJson = await response.json();
+  const { session } = await authenticate.admin(request);
+  const formData = await request.formData();
+  const action = formData.get("action");
 
-  const product = responseJson.data!.productCreate!.product!;
-  const variantId = product.variants.edges[0]!.node!.id!;
+  if (action === "togglePhone") {
+    const phoneEnabled = formData.get("phoneEnabled") === "true";
+    await updateStoreSettings(session.shop, { phoneEnabled });
+    return { success: true, message: "Phone support updated" };
+  }
 
-  const variantResponse = await admin.graphql(
-    `#graphql
-    mutation shopifyReactRouterTemplateUpdateVariant($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
-      productVariantsBulkUpdate(productId: $productId, variants: $variants) {
-        productVariants {
-          id
-          price
-          barcode
-          createdAt
-        }
-      }
-    }`,
-    {
-      variables: {
-        productId: product.id,
-        variants: [{ id: variantId, price: "100.00" }],
-      },
-    },
-  );
+  if (action === "toggleChat") {
+    const chatEnabled = formData.get("chatEnabled") === "true";
+    await updateStoreSettings(session.shop, { chatEnabled });
+    return { success: true, message: "Chat support updated" };
+  }
 
-  const variantResponseJson = await variantResponse.json();
-
-  return {
-    product: responseJson!.data!.productCreate!.product,
-    variant:
-      variantResponseJson!.data!.productVariantsBulkUpdate!.productVariants,
-  };
+  return { success: false, message: "Unknown action" };
 };
 
-export default function Index() {
-  const fetcher = useFetcher<typeof action>();
+export default function Dashboard() {
+  const { storeData } = useLoaderData<typeof loader>();
+  const submit = useSubmit();
+  const navigate = useNavigate();
 
-  const shopify = useAppBridge();
-  const isLoading =
-    ["loading", "submitting"].includes(fetcher.state) &&
-    fetcher.formMethod === "POST";
+  const [phoneEnabled, setPhoneEnabled] = useState(
+    storeData?.phoneEnabled || false,
+  );
+  const [chatEnabled, setChatEnabled] = useState(
+    storeData?.chatEnabled || false,
+  );
 
-  useEffect(() => {
-    if (fetcher.data?.product?.id) {
-      shopify.toast.show("Product created");
-    }
-  }, [fetcher.data?.product?.id, shopify]);
+  const handleTogglePhone = useCallback(
+    (value: boolean) => {
+      setPhoneEnabled(value);
+      const formData = new FormData();
+      formData.append("action", "togglePhone");
+      formData.append("phoneEnabled", value.toString());
+      submit(formData, { method: "POST" });
+    },
+    [submit],
+  );
 
-  const generateProduct = () => fetcher.submit({}, { method: "POST" });
+  const handleToggleChat = useCallback(
+    (value: boolean) => {
+      setChatEnabled(value);
+      const formData = new FormData();
+      formData.append("action", "toggleChat");
+      formData.append("chatEnabled", value.toString());
+      submit(formData, { method: "POST" });
+    },
+    [submit],
+  );
+
+  const usagePercentage = storeData?.usagePercentage || 0;
+  const minutesRemaining =
+    (storeData?.minutesIncluded || 100) - (storeData?.minutesUsed || 0);
 
   return (
-    <s-page heading="Shopify app template">
-      <s-button slot="primary-action" onClick={generateProduct}>
-        Generate a product
-      </s-button>
+    <Page title="ShopAssist AI Dashboard">
+      <BlockStack gap="500">
+        {/* Usage Overview */}
+        <Card>
+          <BlockStack gap="400">
+            <Text as="h2" variant="headingMd">
+              Usage Overview
+            </Text>
 
-      <s-section heading="Congrats on creating a new Shopify app 🎉">
-        <s-paragraph>
-          This embedded app template uses{" "}
-          <s-link
-            href="https://shopify.dev/docs/apps/tools/app-bridge"
-            target="_blank"
-          >
-            App Bridge
-          </s-link>{" "}
-          interface examples like an{" "}
-          <s-link href="/app/additional">additional page in the app nav</s-link>
-          , as well as an{" "}
-          <s-link
-            href="https://shopify.dev/docs/api/admin-graphql"
-            target="_blank"
-          >
-            Admin GraphQL
-          </s-link>{" "}
-          mutation demo, to provide a starting point for app development.
-        </s-paragraph>
-      </s-section>
-      <s-section heading="Get started with products">
-        <s-paragraph>
-          Generate a product with GraphQL and get the JSON output for that
-          product. Learn more about the{" "}
-          <s-link
-            href="https://shopify.dev/docs/api/admin-graphql/latest/mutations/productCreate"
-            target="_blank"
-          >
-            productCreate
-          </s-link>{" "}
-          mutation in our API references.
-        </s-paragraph>
-        <s-stack direction="inline" gap="base">
-          <s-button
-            onClick={generateProduct}
-            {...(isLoading ? { loading: true } : {})}
-          >
-            Generate a product
-          </s-button>
-          {fetcher.data?.product && (
-            <s-button
-              onClick={() => {
-                shopify.intents.invoke?.("edit:shopify/Product", {
-                  value: fetcher.data?.product?.id,
-                });
-              }}
-              target="_blank"
-              variant="tertiary"
-            >
-              Edit product
-            </s-button>
-          )}
-        </s-stack>
-        {fetcher.data?.product && (
-          <s-section heading="productCreate mutation">
-            <s-stack direction="block" gap="base">
-              <s-box
-                padding="base"
-                borderWidth="base"
-                borderRadius="base"
-                background="subdued"
-              >
-                <pre style={{ margin: 0 }}>
-                  <code>{JSON.stringify(fetcher.data.product, null, 2)}</code>
-                </pre>
-              </s-box>
+            <Grid>
+              <Grid.Cell columnSpan={{ xs: 6, sm: 6, md: 6, lg: 6, xl: 6 }}>
+                <BlockStack gap="200">
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Minutes Used
+                  </Text>
+                  <Text as="p" variant="heading2xl">
+                    {storeData?.minutesUsed || 0} / {storeData?.minutesIncluded || 100}
+                  </Text>
+                </BlockStack>
+              </Grid.Cell>
 
-              <s-heading>productVariantsBulkUpdate mutation</s-heading>
-              <s-box
-                padding="base"
-                borderWidth="base"
-                borderRadius="base"
-                background="subdued"
-              >
-                <pre style={{ margin: 0 }}>
-                  <code>{JSON.stringify(fetcher.data.variant, null, 2)}</code>
-                </pre>
-              </s-box>
-            </s-stack>
-          </s-section>
-        )}
-      </s-section>
+              <Grid.Cell columnSpan={{ xs: 6, sm: 6, md: 6, lg: 6, xl: 6 }}>
+                <BlockStack gap="200">
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Remaining
+                  </Text>
+                  <Text as="p" variant="heading2xl">
+                    {minutesRemaining} min
+                  </Text>
+                </BlockStack>
+              </Grid.Cell>
+            </Grid>
 
-      <s-section slot="aside" heading="App template specs">
-        <s-paragraph>
-          <s-text>Framework: </s-text>
-          <s-link href="https://reactrouter.com/" target="_blank">
-            React Router
-          </s-link>
-        </s-paragraph>
-        <s-paragraph>
-          <s-text>Interface: </s-text>
-          <s-link
-            href="https://shopify.dev/docs/api/app-home/using-polaris-components"
-            target="_blank"
-          >
-            Polaris web components
-          </s-link>
-        </s-paragraph>
-        <s-paragraph>
-          <s-text>API: </s-text>
-          <s-link
-            href="https://shopify.dev/docs/api/admin-graphql"
-            target="_blank"
-          >
-            GraphQL
-          </s-link>
-        </s-paragraph>
-        <s-paragraph>
-          <s-text>Database: </s-text>
-          <s-link href="https://www.prisma.io/" target="_blank">
-            Prisma
-          </s-link>
-        </s-paragraph>
-      </s-section>
+            <ProgressBar
+              progress={Math.min(usagePercentage, 100)}
+              size="small"
+              tone={
+                usagePercentage > 80
+                  ? "critical"
+                  : usagePercentage > 50
+                    ? "attention"
+                    : "success"
+              }
+            />
 
-      <s-section slot="aside" heading="Next steps">
-        <s-unordered-list>
-          <s-list-item>
-            Build an{" "}
-            <s-link
-              href="https://shopify.dev/docs/apps/getting-started/build-app-example"
-              target="_blank"
-            >
-              example app
-            </s-link>
-          </s-list-item>
-          <s-list-item>
-            Explore Shopify&apos;s API with{" "}
-            <s-link
-              href="https://shopify.dev/docs/apps/tools/graphiql-admin-api"
-              target="_blank"
-            >
-              GraphiQL
-            </s-link>
-          </s-list-item>
-        </s-unordered-list>
-      </s-section>
-    </s-page>
+            {usagePercentage > 80 && (
+              <Banner tone="warning">
+                <p>
+                  You've used {Math.round(usagePercentage)}% of your monthly
+                  minutes. Consider upgrading to avoid service interruption.
+                </p>
+              </Banner>
+            )}
+          </BlockStack>
+        </Card>
+
+        {/* Stats Grid */}
+        <Grid>
+          <Grid.Cell columnSpan={{ xs: 6, sm: 4, md: 4, lg: 4, xl: 4 }}>
+            <Card>
+              <BlockStack gap="200">
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Calls Today
+                </Text>
+                <Text as="p" variant="heading2xl">
+                  {storeData?.callsToday || 0}
+                </Text>
+              </BlockStack>
+            </Card>
+          </Grid.Cell>
+
+          <Grid.Cell columnSpan={{ xs: 6, sm: 4, md: 4, lg: 4, xl: 4 }}>
+            <Card>
+              <BlockStack gap="200">
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Chats Today
+                </Text>
+                <Text as="p" variant="heading2xl">
+                  {storeData?.chatsToday || 0}
+                </Text>
+              </BlockStack>
+            </Card>
+          </Grid.Cell>
+
+          <Grid.Cell columnSpan={{ xs: 6, sm: 4, md: 4, lg: 4, xl: 4 }}>
+            <Card>
+              <BlockStack gap="200">
+                <Text as="p" variant="bodySm" tone="subdued">
+                  Missed Calls
+                </Text>
+                <Text as="p" variant="heading2xl">
+                  {storeData?.missedCalls || 0}
+                </Text>
+              </BlockStack>
+            </Card>
+          </Grid.Cell>
+        </Grid>
+
+        {/* Support Channels */}
+        <Card>
+          <BlockStack gap="400">
+            <Text as="h2" variant="headingMd">
+              Support Channels
+            </Text>
+
+            <Box>
+              <InlineStack align="space-between" blockAlign="center">
+                <BlockStack gap="100">
+                  <Text as="p" variant="bodyMd">
+                    Phone Support
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    {storeData?.phoneNumber || "Not configured"}
+                  </Text>
+                </BlockStack>
+                <Button
+                  variant={phoneEnabled ? "primary" : "secondary"}
+                  onClick={() => handleTogglePhone(!phoneEnabled)}
+                >
+                  {phoneEnabled ? "Enabled" : "Disabled"}
+                </Button>
+              </InlineStack>
+            </Box>
+
+            <Divider />
+
+            <Box>
+              <InlineStack align="space-between" blockAlign="center">
+                <BlockStack gap="100">
+                  <Text as="p" variant="bodyMd">
+                    Chat Widget
+                  </Text>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    {chatEnabled ? "Active on storefront" : "Inactive"}
+                  </Text>
+                </BlockStack>
+                <Button
+                  variant={chatEnabled ? "primary" : "secondary"}
+                  onClick={() => handleToggleChat(!chatEnabled)}
+                >
+                  {chatEnabled ? "Enabled" : "Disabled"}
+                </Button>
+              </InlineStack>
+            </Box>
+          </BlockStack>
+        </Card>
+
+        {/* Quick Actions */}
+        <Card>
+          <BlockStack gap="400">
+            <Text as="h2" variant="headingMd">
+              Quick Actions
+            </Text>
+            <InlineStack gap="300">
+              <Button onClick={() => navigate("/app/phone")}>
+                Configure Phone
+              </Button>
+              <Button onClick={() => navigate("/app/chat")}>
+                Configure Chat
+              </Button>
+              <Button onClick={() => navigate("/app/logs")}>
+                View Conversations
+              </Button>
+            </InlineStack>
+          </BlockStack>
+        </Card>
+
+        {/* Getting Started */}
+        <Card>
+          <BlockStack gap="400">
+            <Text as="h2" variant="headingMd">
+              Getting Started
+            </Text>
+            <BlockStack gap="200">
+              <InlineStack gap="200">
+                <Text as="p" variant="bodyMd">
+                  •
+                </Text>
+                <Button variant="plain" onClick={() => navigate("/app/phone")}>
+                  Set up your phone assistant
+                </Button>
+              </InlineStack>
+              <InlineStack gap="200">
+                <Text as="p" variant="bodyMd">
+                  •
+                </Text>
+                <Button variant="plain" onClick={() => navigate("/app/chat")}>
+                  Enable chat widget
+                </Button>
+              </InlineStack>
+              <InlineStack gap="200">
+                <Text as="p" variant="bodyMd">
+                  •
+                </Text>
+                <Button variant="plain" onClick={() => navigate("/app/knowledge")}>
+                  Add FAQs and store info
+                </Button>
+              </InlineStack>
+              <InlineStack gap="200">
+                <Text as="p" variant="bodyMd">
+                  •
+                </Text>
+                <Button variant="plain" onClick={() => navigate("/app/billing")}>
+                  Upgrade your plan
+                </Button>
+              </InlineStack>
+            </BlockStack>
+          </BlockStack>
+        </Card>
+      </BlockStack>
+    </Page>
   );
 }
 
